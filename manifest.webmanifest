@@ -1,0 +1,15 @@
+{
+  "name": "2027フェス 3D会場ウォーク",
+  "short_name": "3D会場ウォーク",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#141820",
+  "theme_color": "#1E3A8A",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
