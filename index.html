@@ -441,6 +441,13 @@ const skirtGeo = seg => {
   return mergeParts([{ g, m: new THREE.Matrix4(), c: (x, y, z) => 0.9 + 0.1 * Math.sin(Math.atan2(x, z) * 9) * Math.min(1, -y * 1.5) }]);
 };
 const hSkirt = skirtGeo(18), hSkirtF = skirtGeo(8);
+// メガネ（肩の高さが原点。頭の中心は (0, 0.2, 0)）：丸みのある2つの枠、ブリッジ、耳へのつる。枠だけでレンズは描かない
+const hGlasses = (() => {
+  const rim = x => ({ g: new THREE.TorusGeometry(0.024, 0.0045, 5, 14), m: M4(x, 0.21, 0.097, 1.15, 0.9, 1) });
+  const temple = sd => ({ g: new THREE.BoxGeometry(0.006, 0.006, 0.1), m: M4(sd * 0.08, 0.212, 0.047, 1, 1, 1, 0, -sd * 0.287, 0) });
+  return mergeParts([rim(-0.037), rim(0.037), { g: new THREE.BoxGeometry(0.02, 0.005, 0.005), m: M4(0, 0.214, 0.099) }, temple(-1), temple(1)]);
+})();
+const GLASSES = [0x111111, 0x111111, 0x1c1c1c, 0x2b1d14, 0x4a3426, 0x6b4a2b, 0x555a60, 0x8a8f96];   // 黒が多め。茶・べっこう・グレー・シルバー
 const SKIRTS = [0x1f2633, 0x111111, 0x2c3e5c, 0x6e6152, 0xc9b79c, 0xe8e0d0, 0x4a5a3c, 0x6b2f35, 0x8a8f99, 0x5a4330, 0x3b4a66, 0xb08968];   // 紺・黒・ベージュ・生成り・カーキ・えんじ・グレー・茶など、落ち着いた色
 const humanMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
 // 足元のやわらかい影（人が床から浮いて見えないように）
@@ -465,11 +472,12 @@ function makeGroup(n, far, cap) {
   G.main.push(mk('LL', g.LL, humanMat), mk('LR', g.LL, humanMat), mk('T', g.T, humanMat), mk('S', g.S, humanMat), mk('Z', shadowGeo, shadowMat, false),
     mk('SL', g.SL, humanMat), mk('SR', g.SR, humanMat), mk('AL', g.AL, humanMat), mk('AR', g.AR, humanMat));
   G.mk = mk('K', g.K, humanMat); G.mq = mk('Q', g.Q, humanMat); G.mr = mk('R', g.R, humanMat); G.cnr = 0;   // R：ロングスカート（はいている人だけ詰める）
+  G.mg = far ? null : mk('GL', hGlasses, humanMat); G.cng = 0;   // GL：メガネ（かけている人だけ詰める。遠くの人は小さくて見えないので描かない）
   return G;
 }
 function makePeople(n, A = {}) {
   return { n, show: true, x: A.x || new Float32Array(n), y: A.y || new Float32Array(n), z: A.z || new Float32Array(n), ry: A.ry || new Float32Array(n), sc: A.sc || new Float32Array(n),
-    bob: A.bob || new Float32Array(n), amp: A.amp || new Float32Array(n), ph: A.ph || new Float32Array(n), seat: new Uint8Array(n), lg: new Uint8Array(n), sk: new Uint8Array(n), skc: new Float32Array(n * 3), bow: new Float32Array(n), bt: new Float32Array(n).fill(-1), col: new Float32Array(n * 12),
+    bob: A.bob || new Float32Array(n), amp: A.amp || new Float32Array(n), ph: A.ph || new Float32Array(n), seat: new Uint8Array(n), lg: new Uint8Array(n), sk: new Uint8Array(n), skc: new Float32Array(n * 3), gl: new Uint8Array(n), glc: new Float32Array(n * 3), bow: new Float32Array(n), bt: new Float32Array(n).fill(-1), col: new Float32Array(n * 12),
     near: makeGroup(n, false, Math.min(n, 900)), far: makeGroup(n, true, n) };
 }
 // 1人ぶんの髪（色と長さ）を決める。肌・服の色は呼び出し側で決める（col：ズボン・服・肌・髪の順に RGB）
@@ -523,6 +531,7 @@ function putPerson(G, s, P, i) {
   c3(G.cS, q, cl, o + 6); c3(G.cAL, q, cl, o + 6); c3(G.cAR, q, cl, o + 6);
   if (P.lg[i]) { const h = G.cq++; up(G.Q, h, 0, bob + sy0, 0, sc, sc, sc); c3(G.cQ, h * 3, cl, o + 9); }
   else { const h = G.ck++; up(G.K, h, 0, bob + sy0, 0, sc, sc, sc); c3(G.cK, h * 3, cl, o + 9); }
+  if (P.gl[i] && G.mg) { const h = G.cng++; up(G.GL, h, 0, bob + sy0, 0, sc, sc, sc); c3(G.cGL, h * 3, P.glc, i * 3); }   // メガネ：頭と一緒に動く（お辞儀でも傾く）
   // ロングスカート：ハイウエスト（胴の下から約1/3の高さ）から、ふくらはぎの中ほど（ミモレ丈。裾は脚の長さの約4割の高さ）まで。お辞儀しても下半身なので傾けない
   if (sk) { const h = G.cnr++; wm(G.R, h, x, hy + 0.22 * sc, z, c, sn, sc, legH * 0.60 + 0.22 * sc, sc); c3(G.cR, h * 3, P.skc, i * 3); }
 }
@@ -536,8 +545,8 @@ function groupDone(G) {
     }
   };
   for (const m of G.main) up(m, G.cnt);
-  up(G.mk, G.ck); up(G.mq, G.cq); up(G.mr, G.cnr);
-  G.cnt = G.ck = G.cq = G.cnr = 0;
+  up(G.mk, G.ck); up(G.mq, G.cq); up(G.mr, G.cnr); if (G.mg) up(G.mg, G.cng);
+  G.cnt = G.ck = G.cq = G.cnr = G.cng = 0;
 }
 // 画面に入っている人だけを詰める。体の大きさ（高さ約1.8m）より少し広めの球で判定する
 // スタッフ・店員は、正面（約5m以内・正面から約37度以内）からプレイヤーが近づくと、1回お辞儀（会釈）する。離れて10m以上になると、またお辞儀できる
@@ -1498,6 +1507,11 @@ function randPoint() {
     if (!P.lg[i] || rnd2() >= 0.5) continue;
     P.sk[i] = 1; c.setHex(pick2(SKIRTS)); P.skc[i * 3] = c.r; P.skc[i * 3 + 1] = c.g; P.skc[i * 3 + 2] = c.b;
   }
+  // 男女・子どもを問わず、約2割の人がメガネをかける（見た目用の乱数 rnd2。スカートの抽選のあとに行うので、スカートの人は変わらない）
+  for (const P of [SP_STAFF, SP_VIS, DP]) for (let i = 0; i < P.n; i++) {
+    if (rnd2() >= 0.2) continue;
+    P.gl[i] = 1; c.setHex(pick2(GLASSES)); P.glc[i * 3] = c.r; P.glc[i * 3 + 1] = c.g; P.glc[i * 3 + 2] = c.b;
+  }
 }
 let visitorsOn = true;
 // 来場者：なし（スタッフのみ）／あり（約3,000人）
@@ -1553,7 +1567,7 @@ function updateRyo(dt) {
   if (ryo.atk >= 0) {
     ryo.atk += dt; const t = ryo.atk, e = u => u * u * (3 - 2 * u);
     aTh = t < 0.4 ? -2.7 * e(t / 0.4) : t < 0.55 ? -2.7 + 1.5 * e((t - 0.4) / 0.15) : t < 0.95 ? -1.2 : -1.2 * (1 - e(Math.min(1, (t - 0.95) / 0.45)));
-    if (t >= 0.55 && !ryo.struck) { ryo.struck = true; cam.pitch -= 0.16; showToast('スパーン！', '学長にハリセンで叩かれた'); }
+    if (t >= 0.55 && !ryo.struck) { ryo.struck = true; cam.pitch -= 0.16; showToast('スパーン！', '学長から気合い入れてもらった！'); }
     if (t > 1.45) ryo.atk = -1;
   }
   ryo.armR.rotation.x = aTh;
